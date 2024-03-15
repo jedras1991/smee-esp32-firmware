@@ -15,7 +15,8 @@
 class BasicOTA
 {
     public:
-        BasicOTA();
+        BasicOTA(xTaskHandle *a_task);
         void begin();
         void handle();
+        xTaskHandle *task;
 };

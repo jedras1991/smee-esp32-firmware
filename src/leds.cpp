@@ -19,7 +19,7 @@ void frameLeds::begin()
 
     BaseType_t rV = xTaskCreatePinnedToCore(ledTask,
                                             "LedTask",
-                                            1024 * 4,
+                                            1024 * 8,
                                             this,
                                             1,
                                             &ledTaskHandle,
@@ -30,6 +30,8 @@ void frameLeds::begin()
         ESP_LOGI(LOG_TAG, "Task not created");
     }
     ESP_LOGI(LOG_TAG, "Task created");
+    ESP_LOGI(LOG_TAG, "Task handle is: %s ",ledTaskHandle == NULL ? "NULL" : "NOT NULL") ;
+
 
 
 
@@ -50,6 +52,16 @@ void frameLeds::ledTask(void *parameter)
 void frameLeds::ledLoop()
 {
     vTaskDelay(100);
+    for (int i =0; i<NUM_BOXES_HOR;i++)
+        {
+               for (int j =0; j<NUM_BOXES_VER; j++)
+            setBox(i,j,CRGB::Black);
+
+        }
+    FastLED.show();
+
+    unsigned long dest_time {0};
+    int last_x,last_y;
 
     while (1)
     {
@@ -66,17 +78,28 @@ void frameLeds::ledLoop()
         //     delay(300);
         // }
 
-
+        unsigned long act_time = millis();
         led_queue_message led_queue_mess;
         if (xQueueReceive(led_command_queue, &led_queue_mess, 10) == pdTRUE)
-            {
+            {   
+                setBox(last_x,last_y,CRGB::Black);
+                FastLED.show();
                 setBox(led_queue_mess.x,led_queue_mess.y,CRGB::Red);
-                       FastLED.show();
-   vTaskDelay(3000);
-                setBox(led_queue_mess.x,led_queue_mess.y,CRGB::Black);
-       FastLED.show();
-         
+                FastLED.show();
+                dest_time = act_time + search_time; 
+                last_x = led_queue_mess.x;
+                last_y = led_queue_mess.y;
             }
+
+        if (act_time>=dest_time)
+            {
+                setBox(last_x,last_y,CRGB::Black);
+                FastLED.show();
+
+
+            }
+            vTaskDelay(10);
+
 
 
     };
@@ -94,8 +117,9 @@ void frameLeds::setupLEDS(void)
 
 void frameLeds::setChain(boxChain box, unsigned int p, CRGB color)
 {
-
-    for (auto led : box.box_chain[p])
+    if(p>(box.box_chain.size()-1) || p<0)
+        return;
+    for (auto led : box.box_chain.at(p))
         box.strip[led] = color;
 }
 

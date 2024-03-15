@@ -11,10 +11,15 @@
 #include "BasicOTA.hpp"
 #include <ArduinoOTA.h>
 
-BasicOTA::BasicOTA()
-{
+static const char *LOG_TAG = "OTA";
+
+
+
+BasicOTA::BasicOTA(xTaskHandle *a_task)
+{   task = a_task;
+    
     ArduinoOTA
-    .onStart([]() {
+    .onStart([this]() {
       String type;
       if (ArduinoOTA.getCommand() == U_FLASH)
         type = "sketch";
@@ -22,7 +27,17 @@ BasicOTA::BasicOTA()
         type = "filesystem";
 
       // NOTE: if updating SPIFFS this would be the place to unmount SPIFFS using SPIFFS.end()
+
+
+
+        ESP_LOGI(LOG_TAG, "Task handle is: %s ",*this->task == NULL ? "NULL" : "NOT NULL") ;
+
+   
+     vTaskSuspend(*this->task);
+    
+    //  vTaskSuspend(xTaskGetHandle("LedTask"));
       Serial.println("Start updating " + type);
+       
     })
     .onEnd([]() {
       Serial.println("\nEnd");

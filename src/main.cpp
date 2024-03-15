@@ -5,6 +5,8 @@
 #include "wifi_credentials.h"
 #include "BasicOTA.hpp"
 #include "ArduinoJson.h"
+#include "ESPRandom.h"
+#include <Preferences.h>
 
 
 static const char *LOG_TAG = "Main";
@@ -15,10 +17,14 @@ const char *password = WIFI_PASSWORD;
 
 // MQTT Broker
 const char *mqtt_broker = BROKER_IP;
-const char *topic = "smee/search";
+const char *search_topic = "smee/search";
 const int mqtt_port = 1883;
 
-BasicOTA OTA;
+Preferences flash;
+String uuidS = "";
+
+
+
 
 WiFiClient espClient;
 PubSubClient client(espClient);
@@ -26,7 +32,7 @@ PubSubClient client(espClient);
 
 frameLeds myFrameLeds;
 
-
+BasicOTA OTA = BasicOTA(&myFrameLeds.ledTaskHandle);
 
 void callback(char *topic, byte *payload, unsigned int length) {
     std::string payload_s((char *)payload,(size_t) length);
@@ -35,28 +41,34 @@ void callback(char *topic, byte *payload, unsigned int length) {
 
     ESP_LOGI(LOG_TAG,"Message is: %s",payload_s.c_str());
 
+if (strcmp(topic,search_topic)==0)
+     { JsonDocument doc;
 
-JsonDocument doc;
+      DeserializationError error = deserializeJson(doc, payload_s);
 
-DeserializationError error = deserializeJson(doc, payload_s);
+      if (error) {
+        ESP_LOGE(LOG_TAG, "deserializeJson() failed: %s", error.c_str());
+        return;
+      }
+      else{
 
-if (error) {
-  ESP_LOGE(LOG_TAG, "deserializeJson() failed: %s", error.c_str());
-  return;
-}
-else{
-
-int x = doc["x"]; // -1
-int y = doc["y"]; // -1
-   
-    ESP_LOGI(LOG_TAG,"Position received: %i,%i",x,y);
-    frameLeds::led_queue_message mess = {
-      .x = x,
-      .y = y
-    };
-        xQueueSend(myFrameLeds.led_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+      int x = doc["x"]; // -1
+      int y = doc["y"]; // -1
         
-}
+          ESP_LOGI(LOG_TAG,"Position received: %i,%i",x,y);
+          if (x<0 || y<0)
+          {
+          ESP_LOGE(LOG_TAG,"Invalid position!");
+          return;
+          }
+          frameLeds::led_queue_message mess = {
+            .x = x,
+            .y = y
+          };
+              xQueueSend(myFrameLeds.led_command_queue, &mess, 1000 / portTICK_PERIOD_MS);
+              
+      }
+     }
 };
 
     
@@ -67,10 +79,12 @@ void reconnect() {
   while (!client.connected()) {
      ESP_LOGI(LOG_TAG,"Attempting MQTT connection...");
     // Attempt to connect
-    if (client.connect("esp32-SMEE-client")) {
+
+
+    if (client.connect(String("esp32-SMEE-client"+uuidS.substring(uuidS.length()-2)).c_str())) {
         ESP_LOGI(LOG_TAG,"connected");
       // Once connected resubscribe
-      client.subscribe(topic);
+      client.subscribe(search_topic);
     } else {
         ESP_LOGI(LOG_TAG,"failed, rc=%i try again in 5 seconds",client.state());
       // Wait 5 seconds before retrying
@@ -79,11 +93,43 @@ void reconnect() {
   }
 }
 
+void sendHeartBeat(void *parameter)
+{
+  
+  JsonDocument doc;
+ 
+    doc["Heartbeat"]["device"] = "Mesh Deploy System";
+    doc["Heartbeat"]["uuid"] = uuidS;
+
+    std::string hb;
+    serializeJson(doc, hb);
+   
+
+
+  
+}
 
 
 
 
 void setup() {
+
+ flash.begin("UUID", false);
+
+  uuidS = flash.getString("uuid", "");
+  if (uuidS.equals(""))
+
+  {
+    uint8_t uuid_array[16];
+    ESPRandom::uuid4(uuid_array);
+    uuidS = ESPRandom::uuidToString(uuid_array);
+    flash.putString("uuid", uuidS);
+  }
+
+  flash.end();
+
+
+
   // Set software serial baud to 115200;
 Serial.begin(115200);
 
@@ -103,6 +149,7 @@ while (WiFi.status() != WL_CONNECTED) {
 client.setCallback(callback);
 
 OTA.begin();
+// OTA.task = myFrameLeds.ledTaskHandle;
 }
 
 void loop() {
