@@ -18,6 +18,8 @@ const char *password = WIFI_PASSWORD;
 // MQTT Broker
 const char *mqtt_broker = BROKER_IP;
 const char *search_topic = "smee/search";
+const char *heartbeat_topic = "smee/heartbeat";
+
 const int mqtt_port = 1883;
 
 Preferences flash;
@@ -81,7 +83,7 @@ void reconnect() {
     // Attempt to connect
 
 
-    if (client.connect(String("esp32-SMEE-client"+uuidS.substring(uuidS.length()-2)).c_str())) {
+    if (client.connect(String("esp32-SMEE-client"+uuidS.substring(uuidS.length()-4)).c_str())) {
         ESP_LOGI(LOG_TAG,"connected");
       // Once connected resubscribe
       client.subscribe(search_topic);
@@ -93,21 +95,30 @@ void reconnect() {
   }
 }
 
-void sendHeartBeat(void *parameter)
+
+
+unsigned long act_time = millis();
+unsigned long dest_time {0};
+
+
+void sendHeartBeat()
 {
   
   JsonDocument doc;
  
-    doc["Heartbeat"]["device"] = "Mesh Deploy System";
+    doc["Heartbeat"]["device"] = "SMEE";
     doc["Heartbeat"]["uuid"] = uuidS;
 
     std::string hb;
     serializeJson(doc, hb);
    
+client.publish("smee/heartbeat",hb.c_str());
 
-
+dest_time = act_time + 2000;
   
 }
+
+
 
 
 
@@ -154,11 +165,24 @@ OTA.begin();
 
 void loop() {
   // put your main code here, to run repeatedly:
+
+ act_time = millis();
+
+
   if(!client.connected())
     reconnect();
 
   client.loop();
     OTA.handle();
+
+
+      
+        if (act_time>=dest_time)
+          sendHeartBeat();
+
+
   vTaskDelay(1);
+
+
 }
 
