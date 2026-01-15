@@ -12,10 +12,7 @@ frameLeds::frameLeds()
 void frameLeds::begin()
 {
 
-
-
     led_command_queue = xQueueCreate(5, sizeof(led_queue_message));
-
 
     BaseType_t rV = xTaskCreatePinnedToCore(ledTask,
                                             "LedTask",
@@ -30,15 +27,7 @@ void frameLeds::begin()
         ESP_LOGI(LOG_TAG, "Task not created");
     }
     ESP_LOGI(LOG_TAG, "Task created");
-    ESP_LOGI(LOG_TAG, "Task handle is: %s ",ledTaskHandle == NULL ? "NULL" : "NOT NULL") ;
-
-
-
-
-
-
-
-
+    ESP_LOGI(LOG_TAG, "Task handle is: %s ", ledTaskHandle == NULL ? "NULL" : "NOT NULL");
 }
 
 void frameLeds::ledTask(void *parameter)
@@ -51,17 +40,27 @@ void frameLeds::ledTask(void *parameter)
 
 void frameLeds::ledLoop()
 {
-    vTaskDelay(100);
-    for (int i =0; i<NUM_BOXES_HOR;i++)
-        {
-               for (int j =0; j<NUM_BOXES_VER; j++)
-            setBox(i,j,CRGB::Black);
 
+    for (auto &vec : right_box_column)
+    {
+        for (auto &i : vec)
+        {
+            i += 1;
+            ESP_LOGD(LOG_TAG, "Index: %i", i);
         }
+    }
+
+    vTaskDelay(100);
+    for (int i = 0; i < NUM_BOXES_HOR; i++)
+    {
+        for (int j = 0; j < NUM_BOXES_VER; j++)
+            setBox(i, j, CRGB::Black);
+    }
     FastLED.show();
 
-    unsigned long dest_time {0};
-    int last_x,last_y;
+    unsigned long dest_time{0};
+    unsigned long heatrbeat_dest_time {0};
+    int last_x, last_y;
 
     while (1)
     {
@@ -81,25 +80,105 @@ void frameLeds::ledLoop()
         unsigned long act_time = millis();
         led_queue_message led_queue_mess;
         if (xQueueReceive(led_command_queue, &led_queue_mess, 10) == pdTRUE)
-            {   
-                setBox(last_x,last_y,CRGB::Black);
+        {
+            if (led_queue_mess.x == 100 && led_queue_mess.y == 100) //Lught UP!
+            {
+                for (int i = 0; i < NUM_BOXES_HOR; i++)
+                {
+                    for (int j = 0; j < NUM_BOXES_VER; j++)
+                        setBox(i, j, CRGB::White);
+                }
                 FastLED.show();
-                setBox(led_queue_mess.x,led_queue_mess.y,CRGB::Red);
+                litUp = true;
+            }
+            else if (led_queue_mess.x == -2 and led_queue_mess.y == -2) // Xb=-1 Yb=-1 -> element not found ->error
+            {
+
+                for (int k = 0; k < ERROR_BLINK_COUNT; k++)
+                {
+
+                    for (int i = 0; i < NUM_BOXES_HOR; i++)
+                    {
+                        for (int j = 0; j < NUM_BOXES_VER; j++)
+                            setBox(i, j, CRGB::Red);
+                    }
+                    FastLED.show();
+
+                    vTaskDelay(ERROR_ON_TIME_MS);
+
+                    for (int i = 0; i < NUM_BOXES_HOR; i++)
+                    {
+                        for (int j = 0; j < NUM_BOXES_VER; j++)
+                            setBox(i, j, CRGB::Black);
+                    }
+                    FastLED.show();
+                    vTaskDelay(ERROR_OFF_TIME_MS);
+                }
+            }
+            else //show nornal box
+            {
+                for (int i = 0; i < NUM_BOXES_HOR; i++)
+                {
+                    for (int j = 0; j < NUM_BOXES_VER; j++)
+                        setBox(i, j, CRGB::Black);
+                }
                 FastLED.show();
-                dest_time = act_time + search_time; 
+                CRGB color;
+                int id = led_queue_mess.y % 3;
+
+                switch (id)
+                {
+                case 0:
+                    color = CRGB(255, 0, 76);
+                    break;
+                case 1:
+                    color = CRGB(255, 64, 0);
+                    break;
+                case 2:
+                    color = CRGB(109, 247, 59);
+                    break;
+                default:
+                    color = CRGB::Red;
+                }
+
+                setBox(led_queue_mess.x, led_queue_mess.y, color);
+                FastLED.show();
+                dest_time = act_time + search_time;
+                litUp = true;
+
                 last_x = led_queue_mess.x;
                 last_y = led_queue_mess.y;
             }
+        }
 
-        if (act_time>=dest_time)
+        if ((!litUp)  && (act_time>=heatrbeat_dest_time))
+        {   heatrbeat_dest_time = act_time + heartbeat_period;
+            ESP_LOGI(LOG_TAG, "Showing heartbeat!");
+          
+            for(int i=0; i< top_row.box_chain.size();i++) // uzyc iteratora
             {
-                setBox(last_x,last_y,CRGB::Black);
-                FastLED.show();
+            
+            setChain(top_row,i,CRGB::LawnGreen);
+                    FastLED.show();
 
+            vTaskDelay(10);
+            setChain(top_row,i,CRGB::Black);
+                    FastLED.show();
 
             }
-            vTaskDelay(10);
+            
 
+        }
+
+
+        if (act_time >= dest_time)
+        {
+            setBox(last_x, last_y, CRGB::Black);
+            FastLED.show();
+                            litUp = false;
+
+        }
+        vTaskDelay(10);
 
 
     };
@@ -117,7 +196,7 @@ void frameLeds::setupLEDS(void)
 
 void frameLeds::setChain(boxChain box, unsigned int p, CRGB color)
 {
-    if(p>(box.box_chain.size()-1) || p<0)
+    if (p > (box.box_chain.size() - 1) || p < 0)
         return;
     for (auto led : box.box_chain.at(p))
         box.strip[led] = color;

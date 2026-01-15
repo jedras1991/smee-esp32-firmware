@@ -32,7 +32,7 @@ BasicOTA::BasicOTA(xTaskHandle *a_task)
 
         ESP_LOGI(LOG_TAG, "Task handle is: %s ",*this->task == NULL ? "NULL" : "NOT NULL") ;
 
-   
+    // vTaskSuspendAll();
      vTaskSuspend(*this->task);
     
     //  vTaskSuspend(xTaskGetHandle("LedTask"));
